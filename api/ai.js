@@ -29,7 +29,7 @@ export default async function handler(req, res) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.GROQ_API_KEY}` },
       body: JSON.stringify({
-        model: 'llama-3.3-70b-versatile', temperature: 0.4, max_tokens: 300,
+        model: 'openai/gpt-oss-120b', temperature: 0.4, max_completion_tokens: 1500, reasoning_effort: 'low',
         messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: prompts[task](payload) }],
       }),
     })
