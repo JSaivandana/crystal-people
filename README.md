@@ -1,44 +1,82 @@
 # Crystal People (Lite)
 
-Monthly performance check-ins for a 20-person team. React (Vite) + Supabase + Groq (free Llama 3.3 70B), deployed on Vercel.
+A small internal tool for running **monthly performance check-ins** for a team of up to 20 people. Managers score each person and write feedback; employees see their own history as a clean timeline. AI helps managers write specific feedback faster and helps employees understand their progress.
 
-## Run it
-1. **Supabase:** create a free project, run `supabase/schema.sql` in the SQL editor, copy the project URL and anon key.
-2. **Groq:** get a free API key at console.groq.com.
-3. `cp .env.example .env`, fill in the values, then `npm install && npm run dev`.
-   (`/api/ai` is a Vercel function, so use `npx vercel dev` locally to test AI, or just deploy.)
-4. **Deploy:** push to GitHub, import into Vercel, add the three env vars from `.env.example`.
+**Stack:** React (Vite) · Supabase (Postgres) · Groq API (Llama 3.3 70B, free tier) · Vercel (hosting + serverless function)
 
-**Logins:** `manager / manager123`; employees `emp1`–`emp20` / `crystal123`.
+## Features
 
----
+**For managers**
+- Team list showing who has been reviewed this month and who hasn't
+- Score each person from 1 to 5 on Output Quality, Attendance and Teamwork
+- Written comment per review, with edit and re-save in the same month
+- **Draft feedback with AI:** generates a comment from the scores, optional rough notes and the person's recent reviews. The manager edits it before saving.
 
-# One-page technical document
+**For employees**
+- Timeline of monthly reviews, newest first, with the three scores and the manager's comment
+- Month-over-month change in average score
+- **Explain my progress:** a short AI summary of the trend, strongest area and one focus for next month
 
-**Architecture.** Browser (React SPA) → Supabase (Postgres, via supabase-js with the anon key) for reviews. Browser → `/api/ai` (Vercel serverless function) → Groq for AI. The Groq key lives only on the server; prompts are built server-side, so the client can only request two fixed tasks (`draft`, `summary`) and cannot send arbitrary prompts.
+## How it works
 
-**Data model.** One table, `reviews`: one row per employee per month. Columns: `employee_id`, `employee_name`, `month` (first day of month), `output_quality`, `attendance`, `teamwork` (each 1–5 with CHECK constraints), `comment`, `ai_assisted`, `created_at`. `UNIQUE(employee_id, month)` means re-submitting in the same month updates the review (upsert) rather than creating duplicates.
+```
+Browser (React) ──► Supabase Postgres   reviews: read / save
+        │
+        └────────► /api/ai (Vercel function) ──► Groq   draft + summary
+```
 
-**Roles.**
-- *Manager:* team list showing who is still unreviewed this month, 1–5 scoring across three dimensions, comment, submit/update.
-- *Employee:* timeline of own reviews with scores, month-over-month change, and manager feedback. Queries are filtered to the logged-in employee.
+- Reviews are stored in one table, `reviews`, with one row per employee per month (`UNIQUE (employee_id, month)`). Saving again in the same month updates the existing row.
+- The AI route holds the Groq key on the server and builds the prompts itself. The browser can only ask for two fixed tasks (`draft`, `summary`) and cannot send its own prompt.
+- The AI never saves anything. It fills the comment box, and the manager decides what to submit. Reviews written with an AI draft are flagged with `ai_assisted`.
+- Login uses hardcoded users in `src/users.js`. There is no auth system.
 
-**AI features (both use the same stored history).**
-1. *Draft feedback (manager).* Inputs: this month's scores, optional rough notes, and the employee's last 3 reviews. Output: a 3–4 sentence comment that notes what changed vs. last month, a strength, and one concrete action. It fills the editable textbox; the manager always reviews and submits. `ai_assisted` records when a draft was used.
-2. *Explain my progress (employee).* Turns up to 6 past reviews into a short trend, strongest area, and one focus for next month.
+## Using the app
 
-**Guardrails.** System prompt forbids inventing incidents; temperature 0.4; the AI never saves anything by itself; if the AI fails, the manager can still write manually and a clear error shows.
+1. Sign in by choosing your name and entering the password.
+2. **Managers:** pick an employee, set the three scores, optionally type rough notes and click *Draft feedback with AI*, edit the comment, then click *Submit review*.
+3. **Employees:** your timeline opens automatically. Click *Explain my progress* for the AI summary.
 
-**Known limits (prototype).** Hardcoded login with client-side checks; RLS policies are open (`using (true)`), so the anon key can read every review. Not production-safe until Supabase Auth and per-user RLS are in place.
+**Demo accounts:** `manager / manager123` · employees `emp1`–`emp20` / `crystal123`
 
----
+## Project structure
 
-# Short note
+```
+api/ai.js            Serverless AI route (prompts + Groq call)
+src/App.jsx          Login, manager dashboard, employee dashboard
+src/supabase.js      Supabase client and AI helper
+src/users.js         Hardcoded users
+src/index.css        Styles
+supabase/schema.sql  Table, policies and grants
+```
 
-**Why AI this way.** The slowest, most inconsistent part of monthly reviews is writing the comment. Managers with 20 reports tend to write vague one-liners ("good job") or rush the last few. Scores alone also lose context. So the AI drafts the comment from the scores *and* the employee's history, which makes feedback specific and comparable month to month, and it stays a draft the manager edits, so accountability stays human. On the employee side, a plain-language summary turns six months of reviews into "what should I do next", which a timeline alone doesn't. I avoided a generic chatbot or sentiment badge because they'd be decoration.
+## Setup
 
-**With more time.**
-- Real auth (Supabase Auth) and RLS so employees see only their own rows and only managers can write.
-- Team-level insights for managers: who is trending down, and a flag when a score and comment contradict each other.
-- Tone/bias check on comments before submit; manager notes kept private from AI-visible employee views.
-- Charts of trends, edit history/audit log, email reminders for unreviewed employees, and tests for the API route.
+1. **Supabase:** create a project and run `supabase/schema.sql` in the SQL editor. Copy the project URL and the publishable (anon) key.
+2. **Groq:** create a free API key at console.groq.com.
+3. Copy `.env.example` to `.env` and fill in the three values.
+4. Install and run:
+   ```
+   npm install
+   npm run dev
+   ```
+   `npm run dev` runs the interface. The AI route runs on Vercel, so to test AI features locally use `npx vercel dev`, or test on a deployed copy.
+
+## Deploying
+
+Push the repo to GitHub, import it in Vercel, and add these environment variables before deploying:
+
+| Variable | Purpose |
+|---|---|
+| `VITE_SUPABASE_URL` | Supabase project URL |
+| `VITE_SUPABASE_ANON_KEY` | Supabase publishable key |
+| `GROQ_API_KEY` | Groq key, used only by `/api/ai` |
+
+## Limitations
+
+This is a prototype. Login is checked in the browser and the database policies are open, so anyone with the public key could read reviews. Before real use, add Supabase Auth and row-level security so employees can read only their own rows and only managers can write.
+
+## Roadmap
+
+- Supabase Auth with per-user row-level security
+- Manager insights: who is trending down, and flags when a score and comment disagree
+- Trend charts, edit history, and reminders for unreviewed employees
